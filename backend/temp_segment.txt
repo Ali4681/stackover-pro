@@ -1,0 +1,51 @@
+        `Question with ID ${createNotificationDto.questionId} not found`,
+      );
+    }
+
+    // Create notification
+    const notification = await this.prisma.notification.create({
+      data: createNotificationDto,
+      include: {
+        expert: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                email: true,
+                fcmToken: true,
+              },
+            },
+          },
+        },
+        question: {
+          select: {
+            id: true,
+            title: true,
+            description: true,
+          },
+        },
+      },
+    });
+
+    // Send push notification if FCM token exists and channel is MOBILE_APP
+    if (expert.user.fcmToken && notification.sentVia === 'MOBILE_APP') {
+      try {
+        await this.firebaseService.sendToDevice(
+          expert.user.fcmToken,
+          'سؤال جديد',
+          notification.notificationText,
+          {
+            questionId: String(notification.questionId),
+            notificationId: String(notification.id),
+            type: 'new_question',
+          },
+        );
+
+        this.logger.log(`Push notification sent to expert ${expert.id}`);
+      } catch (error) {
+        this.logger.error('Failed to send push notification:', error);
+        // Don't throw error - notification was created successfully
+      }
+    }
+

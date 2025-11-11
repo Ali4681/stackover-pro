@@ -1,0 +1,121 @@
+// src/notifications/notifications.service.ts
+import {
+  Injectable,
+  Logger,
+  NotFoundException
+} from '@nestjs/common';
+
+import { NotificationChannel, Prisma } from '@prisma/client';
+import { PrismaService } from 'prisma/prisma.service';
+import { FirebaseService } from 'src/firebase/firebase.service';
+import {
+  CreateNotificationDto,
+  NotificationFilterDto,
+  NotificationResponseDto,
+  UpdateNotificationDto,
+} from './dto/notifications.dto';
+
+@Injectable()
+export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    private prisma: PrismaService,
+    private firebaseService: FirebaseService,
+  ) {}
+
+  /**
+   * Create a new notification
+   */
+  async create(
+    createNotificationDto: CreateNotificationDto,
+  ): Promise<NotificationResponseDto> {
+    // Verify expert exists
+    const expert = await this.prisma.expert.findUnique({
+      where: { id: createNotificationDto.expertId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            fcmToken: true,
+          },
+        },
+      },
+    });
+
+    if (!expert) {
+      throw new NotFoundException(
+        `Expert with ID ${createNotificationDto.expertId} not found`,
+      );
+    }
+
+    // Verify question exists
+    const question = await this.prisma.question.findUnique({
+      where: { id: createNotificationDto.questionId },
+    });
+
+    if (!question) {
+      throw new NotFoundException(
+        `Question with ID ${createNotificationDto.questionId} not found`,
+      );
+    }
+
+    // Create notification
+    const notification = await this.prisma.notification.create({
+      data: createNotificationDto,
+      include: {
+        expert: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                email: true,
+                fcmToken: true,
+              },
+            },
+          },
+        },
+        question: {
+          select: {
+            id: true,
+            title: true,
+            description: true,
+          },
+        },
+      },
+    });
+
+    // Send push notification if FCM token exists and channel is MOBILE_APP
+    if (expert.user.fcmToken && notification.sentVia === 'MOBILE_APP') {
+      try {
+        await this.firebaseService.sendToDevice(
+          expert.user.fcmToken,
+          'سؤال جديد',
+          notification.notificationText,
+          {
+            questionId: String(notification.questionId),
+            notificationId: String(notification.id),
+            type: 'new_question',
+          },
+        );
+
+        this.logger.log(`Push notification sent to expert ${expert.id}`);
+      } catch (error) {
+        this.logger.error('Failed to send push notification:', error);
+        // Don't throw error - notification was created successfully
+      }
+    }
+
+    return this.mapToResponseDto(notification);
+  }
+  /**
+   * Create multiple notifications at once
+   */
+  async createBulk(
+    notifications: CreateNotificationDto[],
+  ): Promise<NotificationResponseDto[]> {
+    const created = await this.prisma.$transaction(
+      notifications.map((dto) =>

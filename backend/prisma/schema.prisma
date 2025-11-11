@@ -1,0 +1,422 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// USER MODELS
+// ============================================================================
+
+model User {
+  id              Int       @id @default(autoincrement())
+  email           String    @unique
+  password        String
+  fullName        String
+  phone           String?
+  country         String?
+  city            String?
+  profilePicture  String?
+  fcmToken        String?
+  userType        UserType  @default(REGULAR_USER)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  expert                    Expert?
+  questions                 Question[]
+  answers                   Answer[]
+  votes                     Vote[]
+  adminVerificationRequests VerificationRequest[] @relation("AdminVerificationRequests")
+  
+  @@map("users")
+}
+
+enum UserType {
+  EXPERT
+  REGULAR_USER
+  ADMIN
+}
+
+// ============================================================================
+// EXPERT MODELS
+// ============================================================================
+
+model Expert {
+  id                      Int       @id @default(autoincrement())
+  userId                  Int       @unique
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  primarySpecialty        String
+  status                  ExpertStatus
+  verificationNotes       String?
+  totalAnswers            Int       @default(0)
+  totalUpvotes            Int       @default(0)
+  acceptedSolutionsCount  Int       @default(0)
+  acceptanceRate          Float     @default(0)
+  reliabilityScore        Float     @default(0)
+  isActive                Boolean   @default(true)
+  lastActivityDate        DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  
+  expertTags              ExpertTag[]
+  documents               Document[]
+  reputation              Reputation?
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  verificationRequests    VerificationRequest[]
+  
+  @@map("experts")
+}
+
+enum ExpertStatus {
+  INACTIVE
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+}
+
+// ============================================================================
+// DOCUMENT MODELS
+// ============================================================================
+
+model Document {
+  id                    Int                      @id @default(autoincrement())
+  expertId              Int
+  documentType          DocumentType
+  filePath              String
+  fileName              String
+  fileSize              Int
+  isVerified            Boolean                  @default(false)
+  verificationNotes     String?
+  uploadedAt            DateTime                 @default(now())
+  expiresAt             DateTime?
+
+  expert                Expert                   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@index([expertId])
+  @@index([documentType])
+  @@map("documents")
+}
+
+enum DocumentType {
+  DEGREE
+  CERTIFICATION
+  RECOMMENDATION_LETTER
+  CV
+  ID_PROOF
+  EMPLOYMENT_PROOF
+}
+
+// ============================================================================
+// TAG MODELS
+// ============================================================================
+
+model Tag {
+  id                    Int                      @id @default(autoincrement())
+  tagName               String                   @unique
+  category              TagCategory
+  totalExpertsCount     Int                      @default(0)
+  totalQuestionsCount   Int                      @default(0)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  expertTags            ExpertTag[]
+  questionTags          QuestionTag[]
+  notificationPreferences NotificationPreference[]
+
+  @@index([tagName])
+  @@index([category])
+  @@map("tags")
+}
+
+enum TagCategory {
+  FRONTEND
+  BACKEND
+  DEVOPS
+  DATABASE
+  MOBILE
+  AI
+  SECURITY
+  ARCHITECTURE
+  PERFORMANCE
+  TESTING
+  OTHER
+}
+
+// ============================================================================
+// EXPERT-TAG JUNCTION MODEL
+// ============================================================================
+
+model ExpertTag {
+  id                    Int                      @id @default(autoincrement())
+  expertId              Int
+  tagId                 Int
+  proficiencyLevel      ProficiencyLevel
+  answersCountInTag     Int                      @default(0)
+  acceptanceRateInTag   Float                    @default(0)
+  reliabilityScoreInTag Float                    @default(0)
+  lastActivityInTag     DateTime?
+  createdAt             DateTime                 @default(now())
+
+  expert                Expert                   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  tag                   Tag                      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([expertId, tagId])
+  @@index([expertId])
+  @@index([tagId])
+  @@index([proficiencyLevel])
+  @@map("expert_tags")
+}
+
+enum ProficiencyLevel {
+  BASIC
+  INTERMEDIATE
+  ADVANCED
+}
+
+// ============================================================================
+// QUESTION MODELS
+// ============================================================================
+
+model Question {
+  id                    Int                      @id @default(autoincrement())
+  userId                Int
+  acceptedSolutionId    Int?                     @unique
+  title                 String
+  description           String                   @db.Text
+  status                QuestionStatus           @default(OPEN)
+  difficultyLevel       DifficultyLevel          @default(BEGINNER)
+  viewsCount            Int                      @default(0)
+  answersCount          Int                      @default(0)
+  upvotesCount          Int                      @default(0)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  acceptedSolution      Answer?                  @relation("AcceptedSolution", fields: [acceptedSolutionId], references: [id], onDelete: SetNull)
+  questionTags          QuestionTag[]
+  answers               Answer[]                 @relation("QuestionAnswers")
+  notifications         Notification[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([difficultyLevel])
+  @@index([createdAt])
+  @@map("questions")
+}
+
+enum QuestionStatus {
+  OPEN
+  ANSWERED
+  NEEDS_HELP
+  CLOSED
+}
+
+enum DifficultyLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+// ============================================================================
+// QUESTION-TAG JUNCTION MODEL
+// ============================================================================
+
+model QuestionTag {
+  id                    Int                      @id @default(autoincrement())
+  questionId            Int
+  tagId                 Int
+  createdAt             DateTime                 @default(now())
+
+  question              Question                 @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  tag                   Tag                      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  
+  @@unique([questionId, tagId])
+  @@index([questionId])
+  @@index([tagId])
+  @@map("question_tags")
+}
+
+// ============================================================================
+// ANSWER MODELS
+// ============================================================================
+
+model Answer {
+  id                    Int                      @id @default(autoincrement())
+  questionId            Int
+  userId                Int
+  parentAnswerId        Int?
+  content               String                   @db.Text
+  codeSnippet           String?                  @db.Text
+  upvotesCount          Int                      @default(0)
+  downvotesCount        Int                      @default(0)
+  helpfulnessRate       Float                    @default(0)
+  isAcceptedSolution    Boolean                  @default(false)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  question              Question                 @relation("QuestionAnswers", fields: [questionId], references: [id], onDelete: Cascade)
+  acceptedAs            Question?                @relation("AcceptedSolution")
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent                Answer?                  @relation("AnswerReplies", fields: [parentAnswerId], references: [id], onDelete: Cascade)
+  replies               Answer[]                 @relation("AnswerReplies")
+  votes                 Vote[]
+
+  @@index([questionId])
+  @@index([userId])
+  @@index([isAcceptedSolution])
+  @@index([createdAt])
+  @@index([parentAnswerId])
+  @@map("answers")
+}
+
+// ============================================================================
+// VOTE MODELS
+// ============================================================================
+
+model Vote {
+  id                    Int                      @id @default(autoincrement())
+  answerId              Int
+  userId                Int
+  voteType              VoteType
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  answer                Answer                   @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([answerId, userId])
+  @@index([answerId])
+  @@index([userId])
+  @@index([voteType])
+  @@map("votes")
+}
+
+enum VoteType {
+  UPVOTE
+  DOWNVOTE
+}
+
+// ============================================================================
+// NOTIFICATION MODELS
+// ============================================================================
+
+model Notification {
+  id                    Int                      @id @default(autoincrement())
+  expertId              Int
+  questionId            Int?
+  notificationText      String
+  isRead                Boolean                  @default(false)
+  sentVia               NotificationChannel
+  type                  NotificationType         @default(NEW_QUESTION)
+  createdAt             DateTime                 @default(now())
+  readAt                DateTime?
+
+  expert                Expert                   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  question              Question?                @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([expertId])
+  @@index([questionId])
+  @@index([isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+enum NotificationChannel {
+  EMAIL
+  BROWSER
+  MOBILE_APP
+}
+
+enum NotificationType {
+  NEW_QUESTION
+  EXPERT_APPROVED
+  EXPERT_REJECTED
+}
+
+// ============================================================================
+// NOTIFICATION PREFERENCE MODELS
+// ============================================================================
+
+model NotificationPreference {
+  id                    Int                      @id @default(autoincrement())
+  expertId              Int
+  tagId                 Int?
+  isEnabled             Boolean                  @default(true)
+  priorityLevel         PriorityLevel            @default(MEDIUM)
+  maxNotificationsPerDay Int                     @default(10)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  expert                Expert                   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  tag                   Tag?                     @relation(fields: [tagId], references: [id], onDelete: SetNull)
+
+  @@unique([expertId, tagId])
+  @@index([expertId])
+  @@index([tagId])
+  @@map("notification_preferences")
+}
+
+enum PriorityLevel {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+// ============================================================================
+// VERIFICATION REQUEST MODELS
+// ============================================================================
+
+model VerificationRequest {
+  id                    Int                      @id @default(autoincrement())
+  expertId              Int
+  adminId               Int?
+  status                VerificationStatus       @default(PENDING)
+  adminNotes            String?                  @db.Text
+  rejectionReason       String?                  @db.Text
+  requestedDocuments    Json?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+  reviewedAt            DateTime?
+
+  expert                Expert                   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  admin                 User?                    @relation("AdminVerificationRequests", fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([expertId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("verification_requests")
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  ADDITIONAL_DOCS_REQUESTED
+}
+
+// ============================================================================
+// EXPERT REPUTATION MODELS
+// ============================================================================
+
+model Reputation {
+  id                    Int                      @id @default(autoincrement())
+  expertId              Int                      @unique
+  totalReputationPoints Int                      @default(0)
+  reputationChangeHistory Json?
+  totalUpvotes          Int                      @default(0)
+  totalDownvotes        Int                      @default(0)
+  acceptedSolutionsBonus Int                     @default(0)
+  lastUpdatedAt         DateTime?
+  updatedAt             DateTime                 @updatedAt
+
+  expert                Expert                   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@index([expertId])
+  @@map("reputations")
+}
